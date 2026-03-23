@@ -3,7 +3,12 @@
   "plugin_version": "2026-01-26 v0.2.156 (main)",
   "name": "hyperscribe",
   "description": "Create commands based on the content of an audio discussion between a patient and a provider.",
-  "url_permissions": [],
+  "url_permissions": [
+    {
+      "url": "https://cdn.jsdelivr.net",
+      "permissions": ["SCRIPTS"]
+    }
+  ],
   "components": {
     "protocols": [
       {
@@ -157,7 +162,10 @@
     "StructuredReasonForVisit",
     "TrialStaffersList",
     "VendorAudioLLM",
-    "VendorTextLLM"
+    "VendorTextLLM",
+    "LiveKitUrl",
+    "LiveKitApiKey",
+    "LiveKitApiSecret"
   ],
   "tags": {
     "version_date": "2026-01-26",

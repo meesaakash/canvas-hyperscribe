@@ -153,7 +153,7 @@ class CanvasScience:
         while free_text_information.strip() and not result:
             params = {"search": free_text_information, "format": "json", "limit": 10}
             if zip_codes:
-                params["business_postal_code__in"] = ",".join(zip_codes)
+                params["business_postal_code__in"] = ",".join(str(z) for z in zip_codes)
 
             for contact in cls.get_attempts(url, params, False):
                 result.append(

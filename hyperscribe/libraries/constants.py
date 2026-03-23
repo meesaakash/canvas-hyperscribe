@@ -166,3 +166,7 @@ class Constants:
     #
     WS_CHANNEL_PROGRESSES = "progresses"
     USER_TYPE_STAFF = "Staff"
+    #
+    SECRET_LIVEKIT_URL = "LiveKitUrl"
+    SECRET_LIVEKIT_API_KEY = "LiveKitApiKey"
+    SECRET_LIVEKIT_API_SECRET = "LiveKitApiSecret"

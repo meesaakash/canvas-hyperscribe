@@ -461,6 +461,9 @@
             position: relative; /* For proper positioning of child elements */
         }
     </style>
+    {% if livekitTokenURL %}
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+    {% endif %}
 </head>
 <body>
     <div class="app-container">
@@ -565,6 +568,8 @@
     </div>
 
     <script>
+        const LIVEKIT_TOKEN_URL = '{{livekitTokenURL | safe}}';
+
         // Constants
         const CONSTANTS = {
             REFRESH_INTERVALS: {
@@ -1084,6 +1089,31 @@
         }
 
         let audioRecorder = null;
+        let livekitRoom = null;
+        let livekitTrack = null;
+
+        async function startLiveKitRecording() {
+            const resp = await fetch(LIVEKIT_TOKEN_URL);
+            const { token, url } = await resp.json();
+            livekitRoom = new LivekitClient.Room();
+            await livekitRoom.connect(url, token);
+            livekitTrack = await LivekitClient.createLocalAudioTrack({
+                echoCancellation: true, noiseSuppression: true
+            });
+            await livekitRoom.localParticipant.publishTrack(livekitTrack);
+        }
+
+        async function stopLiveKitRecording() {
+            if (livekitTrack) {
+                await livekitRoom.localParticipant.unpublishTrack(livekitTrack);
+                livekitTrack.stop();
+                livekitTrack = null;
+            }
+            if (livekitRoom) {
+                await livekitRoom.disconnect();
+                livekitRoom = null;
+            }
+        }
 
         // Start button event handler
         const startButton = document.getElementById("startButton");
@@ -1105,24 +1135,33 @@
             appState.progress.started = false;
             startProgressAndRenderFetches();
 
-            // Initialize AudioRecorder
-            const recordingInterval = parseInt(document.getElementById("startButton").dataset.interval);
-            audioRecorder = new AudioRecorder('{{patientUuid}}', '{{noteUuid}}', recordingInterval);
+            if (LIVEKIT_TOKEN_URL) {
+                try {
+                    await startLiveKitRecording();
+                    console.log("LiveKit recording started");
+                } catch (error) {
+                    console.error("Error starting LiveKit recording:", error);
+                }
+            } else {
+                // Initialize AudioRecorder
+                const recordingInterval = parseInt(document.getElementById("startButton").dataset.interval);
+                audioRecorder = new AudioRecorder('{{patientUuid}}', '{{noteUuid}}', recordingInterval);
 
-            try {
-                appState.recording.recorder = await audioRecorder.setup();
+                try {
+                    appState.recording.recorder = await audioRecorder.setup();
 
-                // Start new session
-                fetch('{{newSessionURL | safe}}', {method: "POST"})
-                .then(response => response.text())
-                .then(result => {
-                    console.log(result);
-                    audioRecorder.start();
-                    console.log("Recording started");
-                })
-                .catch(error => console.error('Error creating session:', error));
-            } catch (error) {
-                console.error("Error setting up recording:", error);
+                    // Start new session
+                    fetch('{{newSessionURL | safe}}', {method: "POST"})
+                    .then(response => response.text())
+                    .then(result => {
+                        console.log(result);
+                        audioRecorder.start();
+                        console.log("Recording started");
+                    })
+                    .catch(error => console.error('Error creating session:', error));
+                } catch (error) {
+                    console.error("Error setting up recording:", error);
+                }
             }
         });
 
@@ -1168,8 +1207,17 @@
             appState.recording.ended = true;
             ui.setButtonState('ended');
 
-            if (audioRecorder) {
-                audioRecorder.stop();
+            if (LIVEKIT_TOKEN_URL && livekitRoom) {
+                try {
+                    await stopLiveKitRecording();
+                    console.log("LiveKit recording stopped");
+                } catch (error) {
+                    console.error("Error stopping LiveKit recording:", error);
+                }
+            } else {
+                if (audioRecorder) {
+                    audioRecorder.stop();
+                }
             }
 
             // Fetch end session URL

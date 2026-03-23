@@ -1,3 +1,8 @@
+import base64
+import hmac
+import hashlib
+import json
+import time
 from datetime import datetime, UTC
 from http import HTTPStatus
 
@@ -116,6 +121,13 @@ class CaptureView(SimpleAPI):
             f"{Constants.PLUGIN_WS_BASE_ROUTE}/{ProgressDisplay.websocket_channel(note_id)}/"
         )
 
+        livekit_token_url = ""
+        if self.secrets.get(Constants.SECRET_LIVEKIT_URL):
+            livekit_token_url = Authenticator.presigned_url_no_params(
+                self.secrets[Constants.SECRET_API_SIGNING_KEY],
+                f"{Constants.PLUGIN_API_BASE_ROUTE}/livekit-token/{patient_id}/{note_id}/{note_reference}",
+            )
+
         customization = Customization.customizations(
             AwsS3Credentials.from_dictionary(self.secrets),
             self.environment[Constants.CUSTOMER_IDENTIFIER],
@@ -144,6 +156,7 @@ class CaptureView(SimpleAPI):
             "isPaused": stop_and_go.is_paused(),
             "chunkId": stop_and_go.cycle() + (1 if stop_and_go.is_paused() else -1),
             "uiDefaultTab": customization.ui_default_tab.value,
+            "livekitTokenURL": livekit_token_url,
         }
 
         return [
@@ -152,6 +165,51 @@ class CaptureView(SimpleAPI):
                 status_code=HTTPStatus.OK,
             )
         ]
+
+    @api.get("/livekit-token/<patient_id>/<note_id>/<note_reference>")
+    def livekit_token_get(self) -> list[Response | Effect]:
+        patient_id = self.request.path_params["patient_id"]
+        note_id = self.request.path_params["note_id"]
+        note_reference = self.request.path_params["note_reference"]
+
+        api_key = self.secrets.get(Constants.SECRET_LIVEKIT_API_KEY, "")
+        api_secret = self.secrets.get(Constants.SECRET_LIVEKIT_API_SECRET, "")
+        livekit_url = self.secrets.get(Constants.SECRET_LIVEKIT_URL, "")
+        canvas_instance = self.environment.get(Constants.CUSTOMER_IDENTIFIER, "")
+        signing_key = self.secrets[Constants.SECRET_API_SIGNING_KEY]
+
+        room_name = f"note-{note_id}"
+        room_metadata = json.dumps({
+            "note_uuid": note_id,
+            "patient_uuid": patient_id,
+            "provider_uuid": "",
+            "canvas_instance": f"https://{canvas_instance}" if canvas_instance and not canvas_instance.startswith("http") else canvas_instance,
+            "api_signing_key": signing_key,
+        })
+
+        now = int(time.time())
+        header = {"alg": "HS256", "typ": "JWT"}
+        payload = {
+            "iss": api_key,
+            "sub": f"provider-{note_reference}",
+            "name": "Provider",
+            "iat": now,
+            "nbf": now,
+            "exp": now + 21600,
+            "video": {"roomJoin": True, "room": room_name},
+            "metadata": room_metadata,
+        }
+
+        def _b64url(data: bytes) -> str:
+            return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+        header_b64 = _b64url(json.dumps(header, separators=(",", ":")).encode())
+        payload_b64 = _b64url(json.dumps(payload, separators=(",", ":")).encode())
+        signing_input = f"{header_b64}.{payload_b64}"
+        sig = hmac.new(api_secret.encode(), signing_input.encode(), digestmod=hashlib.sha256).digest()
+        token = f"{signing_input}.{_b64url(sig)}"
+
+        return [JSONResponse({"token": token, "url": livekit_url, "room": room_name})]
 
     @api.post("/capture/new-session/<patient_id>/<note_id>")
     def new_session_post(self) -> list[Response | Effect]:
